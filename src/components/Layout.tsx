@@ -1,4 +1,4 @@
-/* Page shell: header (nav ink, theme, language, search, cart, mobile menu), footer, and the cart / search / toast overlays. */
+﻿/* Page shell: header (nav ink, theme, language, search, cart, mobile menu), footer, and the cart / search / toast overlays. */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useApp } from '../state';
@@ -8,6 +8,7 @@ import { CartDrawer } from './Cart';
 import { SearchDialog } from './Search';
 import { useReveal } from '../lib/motion';
 import { ThemeButton } from './ThemeButton';
+import { SocialLinks } from './Community';
 
 const BASE = import.meta.env.BASE_URL;
 const reduce = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -106,13 +107,39 @@ function Header() {
   }, [menu, modal]);
   useEffect(() => { if (modal) setMenu(false); }, [modal]);
 
+  /* Home only: the bar scrolls away as you go down and comes back (soft white fade from the top) as soon as you scroll up. */
+  const home = page === 'home';
+  const [nav, setNav] = useState<'top' | 'up' | 'down'>('top');
+  useEffect(() => {
+    if (!home) { setNav('top'); return; }
+    let last = scrollY, raf = 0;
+    const run = () => {
+      raf = 0;
+      const y = scrollY;
+      if (y < 48) { setNav('top'); last = y; return; }
+      if (Math.abs(y - last) < 8) return; // ignore tiny jitters
+      setNav(y < last ? 'up' : 'down'); last = y;
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(run); };
+    run();
+    addEventListener('scroll', onScroll, { passive: true });
+    return () => { removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
+  }, [home]);
+
+  /* The bar and the menu panel sit at the top of the page: a click on any of their buttons or links brings you back up there
+     (smoothly), so the menu / search / cart you just opened is never out of sight. Closing the menu does not scroll. */
+  const toTop = (e: React.MouseEvent) => {
+    if (scrollY < 4 || !(e.target as HTMLElement).closest('button, a')) return;
+    if (menu && (e.target as HTMLElement).closest('.menu-btn')) return;
+    scrollTo({ top: 0, behavior: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
   const hoverable = () => typeof matchMedia === 'function' && matchMedia('(hover: hover)').matches;
   const links = NAV.map((k) => ({ k, href: to(k), label: kit.L.nav[k], cur: page === k }));
   const cartLabel = cartCount ? T.n('openCart', cartCount) : T('openCartEmpty');
   return (
     <>
       {/* Menu on the left, the logo centred, tools on the right. The page links live in the menu panel at every width. */}
-      <header className="top">
+      <header className="top" onClickCapture={toTop} data-nav={home ? (menu ? 'up' : nav) : undefined}>
         <div className="top-l">
           <button type="button" className="menu-btn" id="menuBtn" ref={menuBtn} aria-label={ui.t_menu} aria-expanded={menu} aria-controls="mnav" onClick={() => setMenu((m) => !m)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16" /></svg><span>{ui.t_menu}</span></button>
         </div>
@@ -125,7 +152,7 @@ function Header() {
           <button type="button" className="icon-btn" id="openCart" aria-label={cartLabel} aria-haspopup="dialog" onClick={() => openModal('cart')}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M3 4h2.2l2.3 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L20.6 8H6.1" /><circle cx="9.5" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" /></svg><span className="badge" id="cartCount" aria-hidden="true">{cartCount}</span></button>
         </div>
       </header>
-      <nav className={'mnav' + (menu ? ' on' : '')} id="mnav" ref={mnav} aria-label={ui.t_nav_mobile}>
+      <nav className={'mnav' + (menu ? ' on' : '')} id="mnav" ref={mnav} onClickCapture={toTop} aria-label={ui.t_nav_mobile}>
         {links.map((l) => <Link key={l.k} to={l.href} data-r={l.k} className={l.k === 'configurator' ? 'btn-fx' : undefined} aria-current={l.cur ? 'page' : undefined}>{l.label}</Link>)}
         {backend.configured && <Link to={to('account')} data-r="account" aria-current={page === 'account' ? 'page' : undefined}>{account.user ? T('acctMyAccount') : T('acctSignIn')}</Link>}
         <LangSwitch cls="mlang" />
@@ -159,7 +186,7 @@ function Footer() {
         </address>
       </div>
       <div><h2>{ui.t_foot_shop}</h2><Link to={to('shop')}>{ui.t_all_designs}</Link><Link to={to('configurator')}>{ui.t_configurator}</Link></div>
-      <div><h2>{ui.t_help}</h2><Link to={to('about') + '#faq'}>{ui.t_faq}</Link></div>
+      <div><h2>{ui.t_help}</h2><Link to={to('about') + '#faq'}>{ui.t_faq}</Link><Link to={to('configurator') + '#cfgWaitlist'}>{kit.T('waitlistFoot')}</Link><SocialLinks label={kit.T('followUs')} /></div>
       <div>
         <h2>{ui.t_legal}</h2>
         <Link to={to('privacy')}>{ui.t_privacy}</Link><Link to={to('terms')}>{ui.t_terms}</Link><Link to={to('refunds')}>{dec(ui.t_refunds)}</Link><Link to={to('cookies')}>{ui.t_cookies}</Link>

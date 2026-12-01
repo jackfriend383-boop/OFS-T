@@ -1,12 +1,12 @@
-/* Shared data + helpers for one language: translations (T), localised designs and colours, kit configs, prices, URLs.
+﻿/* Shared data + helpers for one language: translations (T), localised designs and colours, kit configs, prices, URLs.
    Replaces the old window.OFST global (core.js + i18n.js). Pure functions, safe to run on the server. */
 import DATA from '../data/designs.json';
 import PT from '../i18n/pt.json';
 import EN from '../i18n/en.json';
 
 export type Lang = 'pt' | 'en';
-export interface Design { id: string; name: string; tag: string; cat: string; catName: string; price: number; c1: string; c2: string; art?: string; fixed?: boolean; master?: string; custom?: boolean; hidden?: boolean }
-/* Shape of the rear-window sticker: Ami 2025 = 'full' (the whole glass) or 'square'; Ami Pop = 'circle' (its half-ring glass) only. */
+export interface Design { id: string; name: string; tag: string; cat: string; catName: string; price: number; c1: string; c2: string; art?: string; fixed?: boolean; master?: string; custom?: boolean; hidden?: boolean; boxColor?: string; outlineScale?: number }
+/* Shape of the rear-window sticker: Ami 2025 = 'full' (the whole glass) or 'square'; Ami OG = 'circle' (its half-ring glass) only. */
 export type WinShape = 'full' | 'circle' | 'square';
 export interface Cfg { model: 'qs' | 'pop'; design: string; c1: string; c2: string; numberOn: boolean; number: string; trim: string; pieces: Piece[]; winShape: WinShape }
 export interface CartItem { key: string; cfg: Cfg; qty: number }
@@ -17,7 +17,7 @@ export const FEATURED: string[] = DATA.featured;
 /* ---------- Designs added / changed in the admin "Designs" tab ----------
    The built-in designs (designs.json) always exist. The shop's server also sends a short list (GET /api/designs): designs the owner
    added, and changes to built-in ones (price, name, hidden...). It is checked and merged here, then every kit is rebuilt. */
-export interface RemoteDesign { id: string; name: string | null; tag: string | null; tagPt: string | null; cat: string | null; price: number | null; c1: string | null; c2: string | null; fixed: boolean | null; hidden: boolean; mode: 'mask' | 'rgb' | null; ver: number; custom: boolean; hasMaster: boolean }
+export interface RemoteDesign { id: string; name: string | null; tag: string | null; tagPt: string | null; cat: string | null; price: number | null; c1: string | null; c2: string | null; fixed: boolean | null; hidden: boolean; mode: 'mask' | 'rgb' | null; ver: number; custom: boolean; hasMaster: boolean; boxColor: string | null; outlineScale: number | null; outlineVer: number; hasOutline: boolean }
 let REMOTE: RemoteDesign[] = [];
 const COLOR_IDS = DATA.colors as Record<string, unknown>;
 const okText = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : null);
@@ -32,6 +32,8 @@ export function cleanRemoteDesigns(raw: unknown): RemoteDesign[] {
       id: r.id, name: okText(r.name, 60), tag: okText(r.tag, 120), tagPt: okText(r.tagPt, 120), cat: okText(r.cat, 30), price,
       c1: typeof r.c1 === 'string' && has(COLOR_IDS, r.c1) ? r.c1 : null, c2: typeof r.c2 === 'string' && has(COLOR_IDS, r.c2) ? r.c2 : null,
       fixed: r.fixed == null ? null : !!r.fixed, hidden: !!r.hidden, mode: r.mode === 'rgb' ? 'rgb' : r.mode === 'mask' ? 'mask' : null, ver: Number.isInteger(r.ver) ? r.ver : 1, custom: !!r.custom, hasMaster: !!r.hasMaster,
+      boxColor: typeof r.boxColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.boxColor) ? r.boxColor.toLowerCase() : null,
+      outlineScale: Number.isInteger(r.outlineScale) && r.outlineScale >= 30 && r.outlineScale <= 250 ? r.outlineScale : null, outlineVer: Number.isInteger(r.outlineVer) ? r.outlineVer : 0, hasOutline: !!r.hasOutline,
     });
   }
   return out;
@@ -43,24 +45,27 @@ function mergedDesigns(all = false): (Record<string, any>)[] {
   for (const d of DATA.designs as any[]) {
     const r = by.get(d.id);
     if (r && r.hidden && !all) continue;
-    out.push(r ? { ...d, hidden: r.hidden || undefined, name: r.name ?? d.name, cat: r.cat ?? d.cat, price: r.price ?? d.price, c1: r.c1 ?? d.c1, c2: r.c2 ?? d.c2, fixed: r.fixed ?? d.fixed, tagEn: r.tag, tagPt: r.tagPt, tag: r.tag ?? d.tag } : d);
+    out.push(r ? { ...d, hidden: r.hidden || undefined, name: r.name ?? d.name, cat: r.cat ?? d.cat, price: r.price ?? d.price, c1: r.c1 ?? d.c1, c2: r.c2 ?? d.c2, fixed: r.fixed ?? d.fixed, tagEn: r.tag, tagPt: r.tagPt, tag: r.tag ?? d.tag, boxColor: r.boxColor ?? undefined, outlineScale: r.outlineScale ?? undefined } : d);
   }
   for (const r of REMOTE) {
     if (!r.custom || (r.hidden && !all) || !r.name || !r.price || !r.c1 || !r.c2 || (DATA.designs as any[]).some((d) => d.id === r.id)) continue;
-    out.push({ id: r.id, name: r.name, tag: r.tag || '', tagEn: r.tag, tagPt: r.tagPt, cat: r.cat || 'Launch Edition', price: r.price, c1: r.c1, c2: r.c2, fixed: !!r.fixed, custom: true, art: r.id, hidden: r.hidden || undefined });
+    out.push({ id: r.id, name: r.name, tag: r.tag || '', tagEn: r.tag, tagPt: r.tagPt, cat: r.cat || 'Launch Edition', price: r.price, c1: r.c1, c2: r.c2, fixed: !!r.fixed, custom: true, art: r.id, hidden: r.hidden || undefined, boxColor: r.boxColor ?? undefined, outlineScale: r.outlineScale ?? undefined });
   }
   return out;
 }
 
-export const MODELS = { qs: 'Ami 2025', pop: 'Ami Pop' } as const;
-/* Factory colour schemes of the car in each version (preview only: not part of the kit key, not saved with orders). First = default. */
-export const TRIMS: Record<'qs' | 'pop', string[]> = { qs: ['yellow', 'purple', 'brown'], pop: ['base'] };
+export const MODELS = { qs: 'Ami 2025', pop: 'Ami OG' } as const;
+/* Ami OG variants (trims): base = Pop, blue = Blue, ogbrown = Brown. Factory colour schemes of the car in each version (preview only: not part of the kit key, not saved with orders). First = default. */
+export const TRIMS: Record<'qs' | 'pop', string[]> = { qs: ['yellow', 'purple', 'brown'], pop: ['base', 'blue', 'ogbrown'] };
 /* Preview-only car "colour" of the Ami 2025 for the home page model box: the front half of the car photo is the black car, the back
    half the brown one. Not selectable (not in TRIMS); `<Thumb cfg={{ ...cfg, trim: SPLIT_TRIM }} />` and CarStage draw it (side view). */
 export const SPLIT_TRIM = 'split';
 
 /* ---------- Rear-window sticker shape ---------- */
 export const WIN_SHAPES: Record<'qs' | 'pop', WinShape[]> = { qs: ['full', 'square'], pop: ['circle'] };
+/* Which pieces and window shapes a car gets: the Ami OG *Pop* has the front accents and the half-ring window only; the Ami 2025 and the Ami OG Blue / Brown
+   have door + window (full glass or square). Returns the key ('pop' or 'qs') that fullPieces / WIN_SHAPES / the prices are looked up by. */
+export const pieceModel = (model: string, trim?: string): 'qs' | 'pop' => (model === 'pop' && (!trim || trim === 'base') ? 'pop' : 'qs');
 export const DEFAULT_WIN_SHAPE: Record<'qs' | 'pop', WinShape> = { qs: 'full', pop: 'circle' };
 /* A shape the model offers, else that model's default (so switching model or an old cart never leaves an impossible shape). */
 export const normWinShape = (raw: unknown, model: string): WinShape => {
@@ -70,7 +75,7 @@ export const normWinShape = (raw: unknown, model: string): WinShape => {
 
 /* ---------- Kit pieces ----------
    'full' = the whole kit at the design's price. Individual pieces are always a left + right pair at a fixed
-   price (designs.json "pieces"). Front accents exist only on the Ami Pop.
+   price (designs.json "pieces"). Front accents exist only on the Ami OG.
    worker/src/pricing.ts repeats exactly this logic, so the price charged always matches the price shown.
    (Rim stickers were removed: an old cart / order that still lists 'rims' just ignores it.) */
 export type Piece = 'full' | 'door' | 'window' | 'accent';
@@ -132,8 +137,8 @@ export const kitPrice = (model: string, designPrice: number) => Math.min(designP
 export const piecesPrice = (pieces: Piece[], designPrice: number, model = 'qs') =>
   pieces.includes('full') ? kitPrice(model, designPrice) : pieces.reduce((s, p) => s + (p === 'full' ? 0 : PIECE_PRICE[p]), 0);
 /* Pieces actually in the box: full expanded to its parts (display order). */
-export const includedPieces = (c: Pick<Cfg, 'model' | 'pieces'>): Exclude<Piece, 'full'>[] => {
-  const ps = c.pieces || ['full'], full = ps.includes('full') ? fullPieces(c.model) : [];
+export const includedPieces = (c: Pick<Cfg, 'model' | 'pieces'> & { trim?: string }): Exclude<Piece, 'full'>[] => {
+  const ps = c.pieces || ['full'], full = ps.includes('full') ? fullPieces(pieceModel(c.model, c.trim)) : [];
   return (PIECES.filter((p) => p !== 'full' && (full.includes(p) || ps.includes(p))) as Exclude<Piece, 'full'>[]);
 };
 
@@ -200,10 +205,11 @@ function build(lang: Lang) {
     if (typeof c.number === 'string') out.number = cleanNumber(c.number);
     // The custom badge is only offered on the Ami 2025 (the Pop door has no badge plate).
     out.numberOn = !!c.numberOn && !!out.number && out.model !== 'pop';
-    // Rear-window sticker shape: Ami 2025 full / square, Ami Pop circle. (Older carts also carry centre / bcOn / bcPick / rim pieces: ignored.)
-    out.winShape = normWinShape(c.winShape, out.model);
+    // Rear-window sticker shape: Ami 2025 full / square, Ami OG circle. (Older carts also carry centre / bcOn / bcPick / rim pieces: ignored.)
+    const pm = pieceModel(out.model, out.trim);
+    out.winShape = normWinShape(c.winShape, pm);
     // Missing pieces (older carts, saved orders) = the full kit.
-    out.pieces = normPieces(c.pieces, out.model, d.price);
+    out.pieces = normPieces(c.pieces, pm, d.price);
     if (!out.numberOn && !out.number) out.number = 'OFST';
     return out;
   }
@@ -213,9 +219,9 @@ function build(lang: Lang) {
     const d = c && D(c.design); if (!d) return false;
     return !!(c!.numberOn && c!.number);
   }
-  const piecesOf = (c: Cfg) => normPieces(c.pieces, c.model, D(c.design)?.price ?? 0);
-  const priceOf = (c: Cfg) => piecesPrice(piecesOf(c), D(c.design)!.price, c.model) + (c.numberOn && c.number ? EXTRA.badge : 0);
-  const keyOf = (c: Cfg) => [c.design, c.c1, c.c2, c.numberOn ? c.number : '', c.model || 'qs', piecesOf(c).join(','), normWinShape(c.winShape, c.model)].join('|');
+  const piecesOf = (c: Cfg) => normPieces(c.pieces, pieceModel(c.model, c.trim), D(c.design)?.price ?? 0);
+  const priceOf = (c: Cfg) => piecesPrice(piecesOf(c), D(c.design)!.price, pieceModel(c.model, c.trim)) + (c.numberOn && c.number ? EXTRA.badge : 0);
+  const keyOf = (c: Cfg) => [c.design, c.c1, c.c2, c.numberOn ? c.number : '', pieceModel(c.model, c.trim) + (c.model || 'qs'), piecesOf(c).join(','), normWinShape(c.winShape, pieceModel(c.model, c.trim))].join('|');
   /* "Full kit · Rims" / "Door stickers (pair) · Window stickers (pair)", in display order. */
   const piecesLabel = (c: Cfg) => { const ps = piecesOf(c); return PIECES.filter((p) => ps.includes(p)).map((p) => T('pc_' + p)).join(' · '); };
   /* One sentence on delivery, from the owner's shipping price (admin "Prices" tab): free, a fixed fee, or a fee that is free above an amount. */
@@ -227,7 +233,7 @@ function build(lang: Lang) {
   };
   const colourLabel = (c: Cfg) => (D(c.design)!.fixed ? T('originalColours') : `${COLORS[c.c1].name} / ${COLORS[c.c2].name}`);
   /* Window shape name, only when the kit has window stickers ("Full window" / "Square" / "Circle"; keys winShape_full|circle|square). */
-  const winShapeLabel = (c: Cfg) => (includedPieces({ model: c.model, pieces: piecesOf(c) }).includes('window') ? T('winShape_' + normWinShape(c.winShape, c.model)) : '');
+  const winShapeLabel = (c: Cfg) => (includedPieces({ model: c.model, trim: c.trim, pieces: piecesOf(c) }).includes('window') ? T('winShape_' + normWinShape(c.winShape, pieceModel(c.model, c.trim))) : '');
   const descOf = (c: Cfg) =>
     `${modelName(c.model)} · ${colourLabel(c)} · ${piecesLabel(c)}` +
     `${winShapeLabel(c) ? ' · ' + winShapeLabel(c) : ''}` +
@@ -235,7 +241,7 @@ function build(lang: Lang) {
   const cfgQuery = (c: Cfg) => {
     const p = new URLSearchParams({ design: c.design, c1: c.c1, c2: c.c2 });
     if (c.numberOn && c.number) p.set('number', c.number);
-    if (normWinShape(c.winShape, c.model) !== DEFAULT_WIN_SHAPE[c.model || 'qs']) p.set('win', normWinShape(c.winShape, c.model));
+    if (normWinShape(c.winShape, pieceModel(c.model, c.trim)) !== DEFAULT_WIN_SHAPE[pieceModel(c.model, c.trim)]) p.set('win', normWinShape(c.winShape, pieceModel(c.model, c.trim)));
     if (c.model && c.model !== 'qs') p.set('model', c.model);
     if (c.trim && c.trim !== TRIMS[c.model || 'qs'][0]) p.set('trim', c.trim);
     const ps = piecesOf(c); if (ps.join() !== 'full') p.set('pieces', ps.join(','));
